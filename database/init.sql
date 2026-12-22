@@ -30,15 +30,24 @@ CREATE TABLE IF NOT EXISTS pengendalian (
 
 CREATE TABLE IF NOT EXISTS prediksi_log (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  id_user INT NULL,
   label VARCHAR(255) NOT NULL,
   confidence FLOAT NOT NULL,
   nama_file VARCHAR(255),
-  waktu DATETIME DEFAULT CURRENT_TIMESTAMP
+  waktu DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (id_user) REFERENCES users(id) ON DELETE SET NULL
 );
 
--- Default admin account (password: admin123)
-INSERT INTO users (username, email, password, role) VALUES
-  ('admin', 'admin@mangocek.com', 'admin123', 'admin');
+CREATE TABLE IF NOT EXISTS diagnosa_log (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  id_user INT NOT NULL,
+  teks TEXT NOT NULL,
+  hasil JSON NOT NULL,
+  waktu DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (id_user) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Akun admin dibuat oleh backend dari ADMIN_EMAIL dan ADMIN_PASSWORD di backend/.env
 
 -- Knowledge base: 9 penyakit mangga
 INSERT INTO penyakit (nama) VALUES ('Antraknose');
@@ -54,7 +63,7 @@ INSERT INTO gejala (id_penyakit, deskripsi) VALUES
 INSERT INTO pengendalian (id_penyakit, tindakan) VALUES
   (@p1, 'Pemangkasan penanaman jangan terlalu rapat'),
   (@p1, 'Bagian yang terserang dipotong dan dibakar'),
-  (@p1, 'Air hangat + fungisida benomil (500ppm) atau diebendazol (90ppm) selama 5 menit');
+  (@p1, 'Air hangat + fungisida benomil (500ppm) atau tiabendazol (90ppm) selama 5 menit');
 
 INSERT INTO penyakit (nama) VALUES ('Gleosporium');
 SET @p2 = LAST_INSERT_ID();

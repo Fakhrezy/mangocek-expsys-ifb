@@ -1,26 +1,14 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Swal from 'sweetalert2';
+import { Navigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { isLoggedIn } from '../lib/auth';
 
-const ProtectedRoute = ({ children }) => {
-  const isLoggedIn = !!localStorage.getItem('authToken');
-  const navigate = useNavigate();
+export default function ProtectedRoute({ children }) {
+  const boleh = isLoggedIn();
 
   useEffect(() => {
-    if (!isLoggedIn) {
-      Swal.fire({
-        icon: 'warning',
-        title: 'Anda harus login terlebih dahulu',
-        confirmButtonText: 'OK',
-      }).then(() => {
-        navigate('/landing');
-      });
-    }
-  }, [isLoggedIn, navigate]);
+    if (!boleh) toast.error('Masuk dulu untuk membuka halaman ini', { id: 'akses' });
+  }, [boleh]);
 
-  if (!isLoggedIn) return null;
-
-  return children;
-};
-
-export default ProtectedRoute;
+  return boleh ? children : <Navigate to="/landing" replace state={{ login: true }} />;
+}

@@ -1,116 +1,59 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import Swal from 'sweetalert2';
-import LoginForm from './loginForm';
+import { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { BookOpen, LayoutDashboard, LogIn, LogOut, ScanSearch, Stethoscope } from 'lucide-react';
+import { toast } from 'sonner';
+import { hapusSesi, isAdmin, isLoggedIn } from '../lib/auth';
+import LoginDialog from './loginDialog';
+import Logo from './logo';
+import { Button } from './ui/button';
+import Konfirmasi from './ui/konfirmasi';
+
+const MENU = [
+  ['/landing', 'Informasi', BookOpen],
+  ['/deteksi', 'Deteksi', ScanSearch],
+  ['/pakar', 'Pakar', Stethoscope],
+];
 
 export default function Navbar() {
   const navigate = useNavigate();
-  const [modalIsOpen, setModalIsOpen] = useState(false);
-  const isLoggedIn = localStorage.getItem("isLoggedIn") === "true";
-
-  const openLoginModal = () => setModalIsOpen(true);
-  const closeLoginModal = () => setModalIsOpen(false);
-
-  const onLoginSuccess = () => {
-    closeLoginModal();
-    navigate("/landing");
-    window.location.reload();
-  };
+  const [loginOpen, setLoginOpen] = useState(false);
+  const menu = isAdmin() ? [...MENU, ['/dashboard', 'Dashboard', LayoutDashboard]] : MENU;
 
   const handleLogout = () => {
-    Swal.fire({
-      title: 'Yakin ingin logout?',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Logout',
-      cancelButtonText: 'Batal',
-    }).then((result) => {
-      if (result.isConfirmed) {
-        localStorage.removeItem("isLoggedIn");
-        Swal.fire({
-          icon: 'success',
-          title: 'Berhasil Logout',
-          showConfirmButton: false,
-          timer: 1200,
-        }).then(() => {
-          navigate("/landing");
-          window.location.reload();
-        });
-      }
-    });
+    hapusSesi();
+    navigate('/landing');
+    toast.success('Anda sudah keluar');
   };
 
   return (
-    <>
-      <nav style={styles.navbar}>
-        <Link to="/landing">
-          <img src="/images/navlogo.png" alt="Mangocek Logo" style={styles.logoImg} />
+    <header className="sticky top-0 z-30 border-b bg-background">
+      <div className="container flex flex-wrap items-center gap-x-4 gap-y-1 py-2 md:h-16 md:flex-nowrap md:py-0">
+        <Link to="/landing" className="mr-auto rounded-md py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Logo />
         </Link>
-        <div style={styles.links}>
-          <Link to="/landing" style={styles.link}>Informasi</Link>
-          <Link to="/deteksi" style={styles.link}>Deteksi</Link>
-          <Link to="/pakar" style={styles.link}>Pakar</Link>
-          {!isLoggedIn ? (
-            <button onClick={openLoginModal} style={styles.login}>Login</button>
-          ) : (
-            <button onClick={handleLogout} style={styles.logout}>Logout</button>
-          )}
-        </div>
-      </nav>
-
-      {modalIsOpen && (
-        <LoginForm onLoginSuccess={onLoginSuccess} onClose={closeLoginModal} />
-      )}
-    </>
+        <nav aria-label="Menu utama" className="order-3 flex w-full md:order-none md:w-auto md:gap-1">
+          {menu.map(([to, label, Icon]) => (
+            <NavLink key={to} to={to} className="relative flex h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:text-foreground md:h-9 md:px-3 md:text-sm">
+              {({ isActive }) => (
+                <>
+                  {isActive && <motion.span layoutId="menu-aktif" className="absolute inset-0 rounded-md bg-accent" transition={{ type: 'spring', bounce: 0, visualDuration: 0.25 }} />}
+                  <Icon className="relative hidden size-4 min-[420px]:block" />
+                  <span className="relative">{label}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+        {isLoggedIn() ? (
+          <Konfirmasi judul="Keluar dari akun?" deskripsi="Anda perlu masuk lagi untuk memakai Deteksi dan Pakar." aksi="Keluar" onConfirm={handleLogout}>
+            <Button variant="outline" size="sm"><LogOut /> Keluar</Button>
+          </Konfirmasi>
+        ) : (
+          <Button size="sm" onClick={() => setLoginOpen(true)}><LogIn /> Masuk</Button>
+        )}
+      </div>
+      <LoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
+    </header>
   );
 }
-
-const styles = {
-  navbar: {
-    backgroundColor: 'white',
-    padding: '5px 30px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    boxShadow: '0 4px 10px rgba(0,0,0,0.1)',
-    position: 'sticky',
-    top: 0,
-    zIndex: 1000,
-  },
-  logoImg: {
-    height: '90px',
-    objectFit: 'contain',
-    cursor: 'pointer',
-  },
-  links: {
-    display: 'flex',
-    gap: '20px',
-    alignItems: 'center',
-  },
-  link: {
-    color: 'black',
-    textDecoration: 'none',
-    fontWeight: '500',
-    padding: '8px 12px',
-    borderRadius: '5px',
-    transition: 'background-color 0.3s',
-  },
-  login: {
-    color: 'white',
-    backgroundColor: '#43a047',
-    fontWeight: '500',
-    padding: '8px 12px',
-    borderRadius: '5px',
-    border: '1px solid white',
-    cursor: 'pointer',
-  },
-  logout: {
-    backgroundColor: 'white',
-    color: 'green',
-    fontWeight: '600',
-    border: '1px solid white',
-    padding: '8px 12px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-  }
-};

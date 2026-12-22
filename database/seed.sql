@@ -19,7 +19,7 @@ INSERT INTO gejala (id_penyakit, deskripsi) VALUES
 INSERT INTO pengendalian (id_penyakit, tindakan) VALUES
   (@p1, 'Pemangkasan penanaman jangan terlalu rapat'),
   (@p1, 'Bagian yang terserang dipotong dan dibakar'),
-  (@p1, 'Air hangat + fungisida benomil (500ppm) atau diebendazol (90ppm) selama 5 menit');
+  (@p1, 'Air hangat + fungisida benomil (500ppm) atau tiabendazol (90ppm) selama 5 menit');
 
 -- P002 Gleosporium
 INSERT INTO penyakit (nama) VALUES ('Gleosporium');

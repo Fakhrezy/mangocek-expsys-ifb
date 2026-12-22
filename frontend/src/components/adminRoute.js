@@ -1,29 +1,14 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Swal from 'sweetalert2';
+import { Navigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { isAdmin } from '../lib/auth';
 
-const AdminRoute = ({ children }) => {
-  const token = localStorage.getItem('authToken');
-  const user = JSON.parse(localStorage.getItem('user') || 'null');
-  const isAuthorized = !!token && user?.role === 'admin';
-  const navigate = useNavigate();
+export default function AdminRoute({ children }) {
+  const boleh = isAdmin();
 
   useEffect(() => {
-    if (!isAuthorized) {
-      Swal.fire({
-        icon: 'error',
-        title: 'Akses ditolak',
-        text: 'Hanya admin yang dapat mengakses halaman ini',
-        confirmButtonText: 'Kembali',
-      }).then(() => {
-        navigate('/landing');
-      });
-    }
-  }, [isAuthorized, navigate]);
+    if (!boleh) toast.error('Halaman ini khusus admin', { id: 'akses' });
+  }, [boleh]);
 
-  if (!isAuthorized) return null;
-
-  return children;
-};
-
-export default AdminRoute;
+  return boleh ? children : <Navigate to="/landing" replace state={{ login: true }} />;
+}

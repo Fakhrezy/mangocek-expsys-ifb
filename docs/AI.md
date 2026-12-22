@@ -11,11 +11,11 @@ Mangocek App menggunakan dua komponen AI yang berbeda: model **CNN** untuk detek
 | Atribut | Nilai |
 |---------|-------|
 | File model | `backend/cnn_model_mangga.h5` |
-| Script inferensi | `backend/predict.py` |
+| Layanan inferensi | `backend/app.py` (Flask, port 5001) |
 | Framework | TensorFlow / Keras |
 | Input | Gambar RGB, diubah ke ukuran 224×224 piksel |
 | Output | 3 kelas: **Busuk**, **Masak**, **Muda** |
-| Format output | `label,confidence` (stdout) |
+| Format output | JSON `{ label, confidence }`, confidence dalam persen |
 
 ### Kelas Output
 
@@ -25,52 +25,42 @@ Mangocek App menggunakan dua komponen AI yang berbeda: model **CNN** untuk detek
 | `Masak` | Buah mangga matang dan siap dikonsumsi |
 | `Muda` | Buah mangga masih mentah / belum matang |
 
-### Alur Kerja (Pipeline Inferensi)
+### Arsitektur Model
+
+CNN sekuensial, 11.169.347 parameter:
 
 ```
-Gambar dikirim user (JPG/PNG)
-        │
-        ▼
-  multer menyimpan ke uploads/
-        │
-        ▼
-  Node.js memanggil Python via execFile:
-  python3 predict.py <path_gambar>
-        │
-        ▼
-  predict.py:
-  1. Buka gambar dengan PIL
-  2. Konversi ke RGB
-  3. Resize ke 224×224 piksel
-  4. Normalisasi piksel: nilai / 255.0
-  5. Tambah dimensi batch: shape (1, 224, 224, 3)
-  6. model.predict() → array probabilitas 3 kelas
-  7. argmax → indeks kelas dengan probabilitas tertinggi
-  8. max → nilai kepercayaan (confidence)
-  9. Print ke stdout: "Masak,0.9472"
-        │
-        ▼
-  Node.js parsing stdout → JSON response ke client
-  { "label": "Masak", "confidence": 94.72 }
+Input 224x224x3
+Conv2D 32 (3x3) → MaxPooling
+Conv2D 64 (3x3) → MaxPooling
+Conv2D 128 (3x3) → MaxPooling
+Flatten → Dropout → Dense 128 → Dense 3
 ```
 
-### Kode Inferensi (`predict.py`)
+**Belum terdokumentasi:** asal dan jumlah dataset, pembagian data latih/uji, akurasi, dan kode pelatihan. Informasi ini tidak ada di repo; pembuat model perlu melengkapinya di sini.
 
-```python
-model = tf.keras.models.load_model('cnn_model_mangga.h5')
+### Alur Kerja
 
-def prepare_image(image_path):
-    image = Image.open(image_path).convert('RGB')
-    image = image.resize((224, 224))
-    image = np.array(image) / 255.0          # normalisasi [0,1]
-    return np.expand_dims(image, axis=0)     # tambah dimensi batch
-
-prediction = model.predict(image)[0]
-labels = ['Busuk', 'Masak', 'Muda']
-label_index = int(np.argmax(prediction))     # kelas terprediksi
-confidence  = float(np.max(prediction))      # kepercayaan (0.0–1.0)
-print(f"{labels[label_index]},{confidence:.4f}")
 ```
+Foto dari pengguna (JPG/PNG/WebP, maks 10 MB)
+   │
+   ▼
+Backend memeriksa ukuran dan isi file
+   │
+   ▼
+ML service (Flask): RGB → 224x224 → dibagi 255 → prediksi CNN
+   │
+   ▼
+Kepercayaan di bawah 60%?        → ditolak (422)
+   │
+   ▼
+Gemini: mangga jadi objek utama? → bila tidak, ditolak (422)
+   │
+   ▼
+Simpan ke prediksi_log → balas { label, confidence } → hapus file sementara
+```
+
+CNN selalu memilih satu dari tiga label, termasuk untuk foto yang bukan mangga. Karena itu Gemini dipakai untuk menyaring foto. Bila Gemini bermasalah atau `CEK_MANGGA_DAILY_LIMIT` tercapai, foto tetap dinilai CNN tanpa saringan. Isi `CEK_MANGGA_DAILY_LIMIT=0` agar foto tidak pernah dikirim ke Gemini, lalu sesuaikan keterangan di `pemeriksaBuah.js`.
 
 ### Preprocessing Detail
 
@@ -83,18 +73,9 @@ print(f"{labels[label_index]},{confidence:.4f}")
 
 ### Integrasi dengan Backend
 
-Model dipanggil secara **synchronous** via `child_process.execFile`. Setiap request prediksi menjalankan proses Python baru — artinya model di-load ulang setiap kali ada prediksi. Ini cocok untuk beban rendah; untuk throughput tinggi, pertimbangkan menjalankan Python sebagai service terpisah yang persisten.
+`server.js` mengirim foto (base64) ke `ML_SERVICE_URL`. Model dimuat sekali saat layanan start. Bila `ML_SERVICE_URL` kosong, backend memakai `predict.py` lewat subprocess, yang memuat ulang model di setiap permintaan; pakai hanya untuk percobaan tanpa Docker.
 
-```
-Node.js (server.js)
-    │
-    └── execFile('python3', ['predict.py', imagePath])
-            │
-            └── stdout: "Busuk,0.8813"
-                        └── parsing → label + confidence
-```
-
-Setelah prediksi berhasil, hasilnya otomatis disimpan ke tabel `prediksi_log` dan (jika dikonfigurasi) foto di-upload ke **GCP Cloud Storage**.
+Jika GCS dikonfigurasi, foto yang diterima juga disimpan ke bucket.
 
 ### Dependensi Python
 
@@ -113,11 +94,11 @@ numpy          # operasi array / preprocessing
 | Atribut | Nilai |
 |---------|-------|
 | Provider | Google Gemini AI |
-| Model | `gemini-2.5-flash` |
+| Model | `gemini-3.5-flash-lite` |
 | SDK | `@google/generative-ai` v0.24.1 |
 | Bahasa respons | Bahasa Indonesia |
 | Dukungan multi-turn | Ya (via `history`) |
-| Endpoint | `POST /chatbot` |
+| Endpoint | `POST /api/chatbot` |
 
 ### Peran dan Batasan Topik
 
@@ -136,6 +117,10 @@ MangoBot dikonfigurasi dengan **system prompt** yang membatasi topik percakapan 
 
 **Pertanyaan di luar topik** dijawab dengan kalimat standar:
 > *"Maaf, saya hanya dapat membantu pertanyaan seputar pertanian tanaman buah mangga. Silakan tanyakan hal yang berkaitan dengan tanaman mangga 🥭"*
+
+### Basis Data Penyakit
+
+Setiap permintaan ke `/chatbot` membaca tabel `penyakit`, `gejala`, dan `pengendalian` dari MySQL, lalu menyertakannya di system prompt. Perubahan yang dibuat admin di dashboard langsung berlaku tanpa restart. Jika database gagal dibaca, MangoBot tetap menjawab dengan prompt dasar.
 
 ### Alur Percakapan Multi-Turn
 
@@ -178,14 +163,14 @@ Format `history` mengikuti spesifikasi Gemini API:
 ]
 ```
 
-Urutan harus selalu bergantian: `user` → `model` → `user` → `model` ...
+Urutan harus selalu bergantian: `user` → `model` → `user` → `model` ... Server hanya meneruskan bagian teks dengan peran `user` atau `model`.
 
 ### Implementasi di Backend
 
 ```javascript
 const model = genAI.getGenerativeModel({
-  model: 'gemini-2.5-flash',
-  systemInstruction: SYSTEM_PROMPT,   // membatasi topik ke pertanian mangga
+  model: 'gemini-3.5-flash-lite',
+  systemInstruction: await buildSystemPrompt(),   // batas topik + basis data penyakit
 });
 
 const chat = model.startChat({ history });  // inject riwayat percakapan
@@ -198,13 +183,13 @@ res.json({ reply: result.response.text() });
 ```
 FloatingChatbot (komponen React)
 ├── FAB button (pojok kanan bawah, fixed position)
-├── Chat window (360×520 px, muncul saat FAB diklik)
+├── Chat window (360×500 px, muncul saat FAB diklik)
 │   ├── Daftar pesan (user & bot)
 │   └── Input + tombol kirim
-└── State: messages[], history[], isOpen, input, loading
+└── State: messages[], isOpen, input, loading
 ```
 
-Riwayat percakapan (`history`) disimpan di state React dan dikirim ke setiap request `/chatbot`. History direset saat chat window ditutup dan dibuka kembali.
+Riwayat percakapan disimpan di state React dan dikirim di setiap permintaan. Riwayat hilang saat halaman dimuat ulang.
 
 ### Konfigurasi
 
@@ -226,8 +211,8 @@ Cara mendapatkan API key: [Google AI Studio](https://aistudio.google.com/app/api
 | **Jenis input** | Gambar (JPG/PNG) | Teks |
 | **Output** | Label + confidence | Teks percakapan |
 | **Tujuan** | Klasifikasi kualitas buah | Konsultasi & edukasi pertanian |
-| **Model** | Custom CNN (.h5) | Gemini 2.5 Flash (Google) |
-| **Inferensi** | Lokal (Python subprocess) | Cloud API (Google AI) |
+| **Model** | Custom CNN (.h5) | Gemini 3.5 Flash-Lite (Google) |
+| **Inferensi** | Lokal (ML service Flask) | Cloud API (Google AI) |
 | **Bahasa** | — | Bahasa Indonesia |
 | **Konteks** | Stateless (per gambar) | Stateful (multi-turn) |
 | **Biaya** | Gratis (model lokal) | Berdasarkan token (Gemini API) |
@@ -237,10 +222,10 @@ Cara mendapatkan API key: [Google AI Studio](https://aistudio.google.com/app/api
 ## Catatan Produksi
 
 ### CNN Model
-- Model di-load ulang setiap request. Jika trafik tinggi, pertimbangkan menjalankan Flask server (`app.py` sudah tersedia) sebagai service Python terpisah yang persisten.
-- Gambar yang diupload disimpan sementara di `uploads/`. Jika GCS dikonfigurasi, gambar juga di-backup ke bucket GCP secara otomatis.
+- File model disimpan dengan Git LFS; jalankan `git lfs pull` sebelum build.
+- Foto sementara di `uploads/` dihapus setelah diproses.
 
 ### Gemini AI
 - Biaya API dihitung per token (input + output). Pantau penggunaan di [Google AI Studio](https://aistudio.google.com).
-- Model `gemini-2.5-flash` dipilih karena lebih hemat biaya dibanding Gemini Pro dengan latensi lebih rendah, cocok untuk chatbot.
+- Model `gemini-3.5-flash-lite` dipilih karena menggantikan `gemini-2.5-flash` yang dipensiunkan Google pada 1 Desember 2026.
 - Jika API key tidak di-set atau tidak valid, endpoint `/chatbot` mengembalikan status 500.
