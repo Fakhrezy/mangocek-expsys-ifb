@@ -412,6 +412,14 @@ const chatLimitTotal = rateLimit({
 
 const MAX_PESAN = 1000;
 const MAX_RIWAYAT = 20;
+const MAX_TEKS_RIWAYAT = 8000; // jawaban model bisa lebih panjang dari pesan pengguna
+
+// Riwayat datang dari klien: hanya teks dengan peran yang dikenal yang diteruskan ke Gemini.
+const bersihkanRiwayat = (history) => history.slice(-MAX_RIWAYAT).flatMap((h) => {
+  const text = h?.parts?.[0]?.text;
+  if (!['user', 'model'].includes(h?.role) || typeof text !== 'string' || !text.trim()) return [];
+  return [{ role: h.role, parts: [{ text: text.slice(0, h.role === 'user' ? MAX_PESAN : MAX_TEKS_RIWAYAT) }] }];
+});
 
 router.post('/chatbot', chatLimitPerIp, (req, res, next) => {
   const { message, history = [] } = req.body || {};
@@ -425,7 +433,7 @@ router.post('/chatbot', chatLimitPerIp, (req, res, next) => {
   next();
 }, chatLimitTotal, async (req, res) => {
   const { message } = req.body;
-  const history = (req.body.history || []).slice(-MAX_RIWAYAT);
+  const history = bersihkanRiwayat(req.body.history || []);
   // Gemini mewajibkan riwayat diawali pesan pengguna.
   while (history.length && history[0]?.role !== 'user') history.shift();
 

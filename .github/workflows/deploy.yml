@@ -55,8 +55,8 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            if [ -z '${{ secrets.JWT_SECRET }}' ]; then
-              echo 'Deploy dibatalkan: secret JWT_SECRET belum diisi di GitHub.'
+            if [ -z '${{ secrets.JWT_SECRET }}' ] || [ -z '${{ secrets.ADMIN_PASSWORD }}' ]; then
+              echo 'Deploy dibatalkan: secret JWT_SECRET dan ADMIN_PASSWORD wajib diisi di GitHub.'
               exit 1
             fi
             cd ~/mangocek-expsys-ifb
