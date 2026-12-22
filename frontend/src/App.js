@@ -8,11 +8,14 @@ import ProtectedRoute from "./components/protectedRoute";
 import DashboardPage from './pages/dashboardPage';
 import AdminRoute from './components/adminRoute';
 import FloatingChatbot from './components/chatbot';
+import { motion, MotionConfig } from 'motion/react';
+import { Toaster } from 'sonner';
+import { hapusSesi } from './lib/auth';
 
 function AppWrapper() {
   const location = useLocation();
   const navigate = useNavigate();
-  const hideNavbar = ['/dashboard', '/landing'].includes(location.pathname);
+  const hideNavbar = location.pathname === '/dashboard';
 
   // Cek expiry JWT setiap navigasi; auto-logout jika kadaluarsa
   useEffect(() => {
@@ -21,15 +24,11 @@ function AppWrapper() {
     try {
       const payload = JSON.parse(atob(token.split('.')[1]));
       if (payload.exp * 1000 < Date.now()) {
-        localStorage.removeItem('authToken');
-        localStorage.removeItem('isLoggedIn');
-        localStorage.removeItem('user');
+        hapusSesi();
         navigate('/landing');
       }
     } catch {
-      localStorage.removeItem('authToken');
-      localStorage.removeItem('isLoggedIn');
-      localStorage.removeItem('user');
+      hapusSesi();
     }
   }, [location.pathname, navigate]);
 
@@ -37,6 +36,7 @@ function AppWrapper() {
     <>
       {!hideNavbar && <Navbar />}
       <FloatingChatbot />
+      <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
       <Routes>
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/" element={<Navigate to="/landing" replace />} />
@@ -66,15 +66,19 @@ function AppWrapper() {
         />
         <Route path="*" element={<Navigate to="/landing" replace />} />
       </Routes>
+      </motion.div>
+      <Toaster position="top-center" style={{ fontFamily: 'inherit' }} />
     </>
   );
 }
 
 function App() {
   return (
-    <Router>
-      <AppWrapper />
-    </Router>
+    <MotionConfig reducedMotion="user">
+      <Router>
+        <AppWrapper />
+      </Router>
+    </MotionConfig>
   );
 }
 

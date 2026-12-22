@@ -1,216 +1,172 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { LoaderCircle, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
 import API_BASE from '../config';
-import {
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Paper, CircularProgress, Alert, IconButton, TextField, TextareaAutosize,
-  Button, Dialog, DialogTitle, DialogContent, DialogActions, Box
-} from '@mui/material';
-import { Edit, Delete, Save, Cancel, Add } from '@mui/icons-material';
+import { authHeader } from '../lib/auth';
+import { Button } from './ui/button';
+import { Card } from './ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import { Input, Label } from './ui/input';
+import Konfirmasi from './ui/konfirmasi';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 
-const authHeader = () => ({
-  'Authorization': `Bearer ${localStorage.getItem('authToken') || ''}`,
-  'Content-Type': 'application/json',
-});
+let nomor = 0;
+const butir = (teks = '', fokus = false) => ({ key: ++nomor, teks, fokus });
+const isiButir = (daftar) => daftar.map((b) => b.teks.trim()).filter(Boolean);
+const formKosong = () => ({ id: null, nama: '', gejala: [butir()], pengendalian: [butir()] });
 
-export default function KnowledgeBaseTable() {
+const kirim = async (path, method, body) => {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: { ...authHeader(), 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Permintaan gagal');
+};
+
+const Daftar = ({ isi }) => <ul className="list-disc space-y-1 pl-4">{isi.map((t, i) => <li key={i}>{t}</li>)}</ul>;
+
+// Satu kolom per butir; Enter menambah kolom baru di bawahnya.
+function InputDaftar({ label, placeholder, daftar, onChange }) {
+  const id = useId();
+  const nama = label.toLowerCase();
+  const tambah = (posisi) => onChange([...daftar.slice(0, posisi), butir('', true), ...daftar.slice(posisi)]);
+
+  return (
+    <div role="group" aria-labelledby={id} className="grid gap-2">
+      <span id={id} className="text-sm font-medium">{label}</span>
+      {daftar.map((b, i) => (
+        <div key={b.key} className="flex gap-1">
+          <Input
+            aria-label={`${label} ${i + 1}`}
+            placeholder={placeholder}
+            value={b.teks}
+            autoFocus={b.fokus}
+            onChange={(e) => onChange(daftar.map((x) => (x.key === b.key ? { ...x, teks: e.target.value } : x)))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              if (b.teks.trim()) tambah(i + 1);
+            }}
+          />
+          {daftar.length > 1 && (
+            <Button type="button" variant="ghost" size="icon" aria-label={`Hapus ${nama} ${i + 1}`} onClick={() => onChange(daftar.filter((x) => x.key !== b.key))}><X /></Button>
+          )}
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => tambah(daftar.length)}><Plus /> Tambah {nama}</Button>
+    </div>
+  );
+}
+
+export default function KnowledgeBaseTable({ onChange }) {
   const [data, setData] = useState([]);
-  const [editId, setEditId] = useState(null);
-  const [editData, setEditData] = useState({ nama: '', gejala: [], pengendalian: [] });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [status, setStatus] = useState('memuat');
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(formKosong);
+  const [menyimpan, setMenyimpan] = useState(false);
 
-  const [formBaru, setFormBaru] = useState({ nama: '', gejala: '', pengendalian: '' });
-  const [tambahLoading, setTambahLoading] = useState(false);
-  const [openModal, setOpenModal] = useState(false);
-
-  const fetchData = () => {
-    setLoading(true);
+  const fetchData = () =>
     fetch(`${API_BASE}/knowledge-base`)
-      .then(res => res.json())
-      .then(json => {
-        setData(json);
-        setLoading(false);
-      })
-      .catch(() => {
-        setError('Gagal memuat knowledge base');
-        setLoading(false);
-      });
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((json) => { setData(json); setStatus('siap'); })
+      .catch(() => setStatus('gagal'));
+
+  useEffect(() => { fetchData(); }, []);
+
+  const selesai = async (pesan) => {
+    toast.success(pesan);
+    await fetchData();
+    if (onChange) onChange();
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const handleDelete = (id) => {
-    if (!window.confirm('Yakin ingin menghapus penyakit ini?')) return;
-    fetch(`${API_BASE}/penyakit/${id}`, { method: 'DELETE', headers: authHeader() })
-      .then(() => fetchData());
+  const bukaForm = (p) => {
+    setForm(p ? { id: p.id, nama: p.nama, gejala: p.gejala.map((g) => butir(g.deskripsi)), pengendalian: p.pengendalian.map((t) => butir(t)) } : formKosong());
+    setOpen(true);
   };
 
-  const handleEdit = (item) => {
-    setEditId(item.id);
-    setEditData({
-      nama: item.nama,
-      gejala: item.gejala.map(g => g.deskripsi),
-      pengendalian: item.pengendalian
-    });
+  const handleSimpan = async (e) => {
+    e.preventDefault();
+    const isi = { nama: form.nama.trim(), gejala: isiButir(form.gejala), pengendalian: isiButir(form.pengendalian) };
+    if (!isi.nama || !isi.gejala.length || !isi.pengendalian.length) {
+      toast.error('Isi nama, minimal satu gejala, dan satu pengendalian.');
+      return;
+    }
+    setMenyimpan(true);
+    try {
+      await (form.id ? kirim(`/penyakit/${form.id}`, 'PUT', isi) : kirim('/penyakit', 'POST', isi));
+      setOpen(false);
+      await selesai(form.id ? 'Perubahan disimpan' : 'Penyakit ditambahkan');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setMenyimpan(false);
+    }
   };
 
-  const handleSave = () => {
-    fetch(`${API_BASE}/penyakit/${editId}`, {
-      method: 'PUT',
-      headers: authHeader(),
-      body: JSON.stringify(editData)
-    }).then(() => {
-      setEditId(null);
-      fetchData();
-    });
+  const handleHapus = async (p) => {
+    try {
+      await kirim(`/penyakit/${p.id}`, 'DELETE');
+      await selesai(`${p.nama} dihapus`);
+    } catch (err) {
+      toast.error(err.message);
+    }
   };
 
-  const handleCancel = () => setEditId(null);
+  if (status === 'memuat') return <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Memuat data penyakit...</p>;
+  if (status === 'gagal') return <p className="text-sm font-medium text-destructive">Data penyakit gagal dimuat. Muat ulang halaman untuk mencoba lagi.</p>;
 
-  const handleTambah = () => {
-    const payload = {
-      nama: formBaru.nama,
-      gejala: formBaru.gejala.split('\n').filter(Boolean),
-      pengendalian: formBaru.pengendalian.split('\n').filter(Boolean)
-    };
-
-    setTambahLoading(true);
-    fetch(`${API_BASE}/penyakit`, {
-      method: 'POST',
-      headers: authHeader(),
-      body: JSON.stringify(payload)
-    }).then(() => {
-      setFormBaru({ nama: '', gejala: '', pengendalian: '' });
-      setTambahLoading(false);
-      setOpenModal(false);
-      fetchData();
-    });
-  };
-
-  if (loading) return <CircularProgress />;
-  if (error) return <Alert severity="error">{error}</Alert>;
+  const ubah = (kolom) => (nilai) => setForm({ ...form, [kolom]: nilai });
 
   return (
     <>
-      <Box display="flex" justifyContent="flex-end" mb={1}>
-  <Button
-    variant="contained"
-    color="primary"
-    size="small"
-    startIcon={<Add />}
-    onClick={() => setOpenModal(true)}
-  >
-    Tambah Data
-  </Button>
-</Box>
-
-
-
-      <Dialog open={openModal} onClose={() => setOpenModal(false)} fullWidth maxWidth="sm">
-        <DialogTitle>Tambah Penyakit Baru</DialogTitle>
-        <DialogContent>
-          <TextField
-            fullWidth
-            label="Nama Penyakit"
-            value={formBaru.nama}
-            onChange={(e) => setFormBaru({ ...formBaru, nama: e.target.value })}
-            sx={{ mb: 2, mt: 1 }}
-          />
-          <TextareaAutosize
-            minRows={3}
-            placeholder="Gejala (satu per baris)"
-            style={{ width: '100%', marginBottom: '10px', padding: '10px' }}
-            value={formBaru.gejala}
-            onChange={(e) => setFormBaru({ ...formBaru, gejala: e.target.value })}
-          />
-          <TextareaAutosize
-            minRows={3}
-            placeholder="Pengendalian (satu per baris)"
-            style={{ width: '100%', marginBottom: '10px', padding: '10px' }}
-            value={formBaru.pengendalian}
-            onChange={(e) => setFormBaru({ ...formBaru, pengendalian: e.target.value })}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenModal(false)} color="secondary">Batal</Button>
-          <Button
-            onClick={handleTambah}
-            variant="contained"
-            disabled={tambahLoading}
-          >
-            {tambahLoading ? 'Menyimpan...' : 'Simpan'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      <TableContainer component={Paper}>
+      <Card>
+        <div className="flex items-center justify-between gap-3 border-b p-4">
+          <p className="text-sm text-muted-foreground">Dipakai oleh Pakar, landing, dan MangoBot.</p>
+          <Button size="sm" onClick={() => bukaForm(null)}><Plus /> Tambah</Button>
+        </div>
         <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>Nama Penyakit</TableCell>
-              <TableCell>Gejala</TableCell>
-              <TableCell>Pengendalian</TableCell>
-              <TableCell>Aksi</TableCell>
-            </TableRow>
-          </TableHead>
+          <TableHeader>
+            <TableRow><TableHead>Penyakit</TableHead><TableHead>Gejala</TableHead><TableHead>Pengendalian</TableHead><TableHead><span className="sr-only">Aksi</span></TableHead></TableRow>
+          </TableHeader>
           <TableBody>
-            {data.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
-                  {editId === row.id ? (
-                    <TextField
-                      fullWidth
-                      value={editData.nama}
-                      onChange={(e) => setEditData({ ...editData, nama: e.target.value })}
-                    />
-                  ) : (
-                    row.nama
-                  )}
-                </TableCell>
-                <TableCell>
-                  {editId === row.id ? (
-                    <TextareaAutosize
-                      minRows={3}
-                      style={{ width: '100%' }}
-                      value={editData.gejala.join('\n')}
-                      onChange={(e) => setEditData({ ...editData, gejala: e.target.value.split('\n') })}
-                    />
-                  ) : (
-                    <ul>{row.gejala.map((g, i) => <li key={i}>{g.deskripsi}</li>)}</ul>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {editId === row.id ? (
-                    <TextareaAutosize
-                      minRows={3}
-                      style={{ width: '100%' }}
-                      value={editData.pengendalian.join('\n')}
-                      onChange={(e) => setEditData({ ...editData, pengendalian: e.target.value.split('\n') })}
-                    />
-                  ) : (
-                    <ul>{row.pengendalian.map((p, i) => <li key={i}>{p}</li>)}</ul>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {editId === row.id ? (
-                    <>
-                      <IconButton color="primary" onClick={handleSave}><Save /></IconButton>
-                      <IconButton color="secondary" onClick={handleCancel}><Cancel /></IconButton>
-                    </>
-                  ) : (
-                    <>
-                      <IconButton color="primary" onClick={() => handleEdit(row)}><Edit /></IconButton>
-                      <IconButton color="error" onClick={() => handleDelete(row.id)}><Delete /></IconButton>
-                    </>
-                  )}
+            {data.length === 0 && <TableRow><TableCell colSpan={4} className="py-10 text-center text-muted-foreground">Belum ada penyakit. Tekan Tambah untuk mengisi data pertama.</TableCell></TableRow>}
+            {data.map((p) => (
+              <TableRow key={p.id}>
+                <TableCell className="min-w-36 align-top font-medium">{p.nama}</TableCell>
+                <TableCell className="min-w-60 align-top"><Daftar isi={p.gejala.map((g) => g.deskripsi)} /></TableCell>
+                <TableCell className="min-w-60 align-top"><Daftar isi={p.pengendalian} /></TableCell>
+                <TableCell className="align-top">
+                  <div className="flex justify-end">
+                    <Button variant="ghost" size="icon" aria-label={`Edit ${p.nama}`} onClick={() => bukaForm(p)}><Pencil /></Button>
+                    <Konfirmasi judul={`Hapus ${p.nama}?`} deskripsi="Gejala dan pengendaliannya ikut terhapus dan tidak bisa dikembalikan." aksi="Hapus" bahaya onConfirm={() => handleHapus(p)}>
+                      <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" aria-label={`Hapus ${p.nama}`}><Trash2 /></Button>
+                    </Konfirmasi>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
+      </Card>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg pb-0">
+          <div className="space-y-1.5">
+            <DialogTitle>{form.id ? 'Edit penyakit' : 'Tambah penyakit'}</DialogTitle>
+            <DialogDescription>Isi satu gejala atau tindakan per kolom.</DialogDescription>
+          </div>
+          <form onSubmit={handleSimpan} className="grid gap-4">
+            <div className="grid gap-2"><Label htmlFor="kb-nama">Nama penyakit</Label><Input id="kb-nama" value={form.nama} onChange={(e) => ubah('nama')(e.target.value)} required /></div>
+            <InputDaftar label="Gejala" placeholder="Contoh: daun menggulung" daftar={form.gejala} onChange={ubah('gejala')} />
+            <InputDaftar label="Pengendalian" placeholder="Contoh: pangkas bagian yang terserang" daftar={form.pengendalian} onChange={ubah('pengendalian')} />
+            <div className="sticky bottom-0 -mx-6 flex justify-end gap-2 border-t bg-background px-6 py-4">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
+              <Button type="submit" disabled={menyimpan}>{menyimpan && <LoaderCircle className="animate-spin" />} Simpan</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

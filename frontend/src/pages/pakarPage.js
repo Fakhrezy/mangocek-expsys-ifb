@@ -1,5 +1,10 @@
 import { useState, useEffect } from 'react';
 import API_BASE from '../config';
+import { motion } from 'motion/react';
+import { LoaderCircle, Stethoscope } from 'lucide-react';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Label, Textarea } from '../components/ui/input';
 
 export default function PakarPage() {
   const [knowledgeBase, setKnowledgeBase] = useState([]);
@@ -71,7 +76,7 @@ export default function PakarPage() {
       setSelectedGejala(cocokIDs);
 
       // Kirim IDs langsung untuk menghindari bug state async
-      const hasilDeteksi = handleDiagnosa(cocokIDs);
+      handleDiagnosa(cocokIDs);
 
       setLoading(false);
     }, 1000);
@@ -79,119 +84,48 @@ export default function PakarPage() {
 
   if (loadingKB) {
     return (
-      <div style={{ ...styles.container, textAlign: 'center', paddingTop: 80 }}>
-        <div style={styles.spinner} />
-        <p style={{ color: '#00796b', marginTop: 16 }}>Memuat basis data penyakit...</p>
-      </div>
+      <main className="container max-w-3xl py-10">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Memuat basis data penyakit...</p>
+      </main>
     );
   }
 
   return (
-    <div style={styles.container}>
-      <img src="/images/ill3.jpg" alt="Diagnosa" style={styles.gambar} />
-      <h1 style={styles.title}>Diagnosa Penyakit Tanaman Mangga</h1>
+    <main className="container max-w-3xl pb-28 pt-10">
+      <h1 className="text-3xl font-semibold">Diagnosa penyakit</h1>
+      <p className="mt-2 text-muted-foreground">Tuliskan gejala yang terlihat pada daun, batang, bunga, atau buah.</p>
 
-      <textarea
-        rows="4"
-        placeholder="Tuliskan gejala tanaman mangga di sini..."
-        value={inputTeks}
-        onChange={(e) => setInputTeks(e.target.value)}
-        style={{ width: '100%', marginBottom: '20px', padding: '10px', fontSize: '14px', boxSizing: 'border-box' }}
-      />
+      <Card className="mt-6 grid gap-3 p-6">
+        <Label htmlFor="gejala">Gejala tanaman</Label>
+        <Textarea id="gejala" rows={4} placeholder="Contoh: daun bintik-bintik hitam" value={inputTeks} onChange={(e) => setInputTeks(e.target.value)} />
+        <Button className="justify-self-start" onClick={handleDiagnosaNLP} disabled={loading || !inputTeks.trim()}>
+          {loading ? <LoaderCircle className="animate-spin" /> : <Stethoscope />} Diagnosa
+        </Button>
+      </Card>
 
-      <button
-        onClick={handleDiagnosaNLP}
-        style={{ ...styles.button, backgroundColor: '#00796b' }}
-        disabled={loading || !inputTeks.trim()}
-      >
-        {loading ? 'Memproses...' : 'Diagnosa'}
-      </button>
+      <div aria-live="polite">
+        {!loading && hasil.length === 0 && inputTeks && selectedGejala.length === 0 && (
+          <p className="mt-4 text-sm text-muted-foreground">Belum ada gejala yang cocok. Tulis satu gejala dengan lebih rinci, lalu tekan Diagnosa.</p>
+        )}
 
-      {loading && (
-        <div style={styles.loadingContainer}>
-          <div style={styles.spinner} />
-          <span>Mohon tunggu, sedang memproses...</span>
-        </div>
-      )}
-
-      {!loading && hasil.length === 0 && inputTeks && selectedGejala.length === 0 && (
-        <p style={{ textAlign: 'center', color: '#888', marginTop: 20 }}>
-          Tidak ada gejala yang cocok ditemukan. Coba deskripsikan gejala lebih detail.
-        </p>
-      )}
-
-      {hasil.length > 0 && (
-        <div style={{ marginTop: '30px' }}>
-          <h2 style={styles.resultTitle}>Hasil Diagnosa:</h2>
-          {hasil.map(p => (
-            <div key={p.id} style={styles.resultCard}>
-              <h3>{p.nama}</h3>
-              <p><strong>Jumlah gejala cocok:</strong> {p.jumlahCocok} dari {p.gejala.length}</p>
-              <h4>Pengendalian:</h4>
-              <ul>{p.pengendalian.map((t, i) => <li key={i}>{t}</li>)}</ul>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+        {!loading && hasil.length > 0 && (
+          <motion.section className="mt-8 grid gap-4" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: 'easeOut' }}>
+            <h2 className="text-lg font-semibold">Kemungkinan penyakit</h2>
+            {hasil.map((p) => (
+              <Card key={p.id}>
+                <CardHeader>
+                  <CardTitle>{p.nama}</CardTitle>
+                  <CardDescription>{p.jumlahCocok} dari {p.gejala.length} gejala cocok</CardDescription>
+                </CardHeader>
+                <CardContent className="text-sm">
+                  <h3 className="font-medium">Pengendalian</h3>
+                  <ul className="mt-2 list-disc space-y-1 pl-4">{p.pengendalian.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                </CardContent>
+              </Card>
+            ))}
+          </motion.section>
+        )}
+      </div>
+    </main>
   );
 }
-
-const styles = {
-  container: {
-    padding: '40px',
-    fontFamily: 'Arial, sans-serif',
-    position: 'relative',
-  },
-  title: {
-    textAlign: 'center',
-    marginBottom: '30px',
-    fontSize: '26px',
-    color: '#2e7d32',
-  },
-  gambar: {
-    width: '100%',
-    maxWidth: '200px',
-    display: 'block',
-    margin: '0 auto 20px',
-  },
-  button: {
-    display: 'block',
-    margin: '10px auto',
-    padding: '12px 24px',
-    fontSize: '16px',
-    backgroundColor: '#43a047',
-    color: 'white',
-    border: 'none',
-    borderRadius: '8px',
-    cursor: 'pointer',
-  },
-  loadingContainer: {
-    marginTop: '20px',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    justifyContent: 'center',
-    color: '#00796b',
-    fontWeight: 'bold',
-  },
-  spinner: {
-    width: '24px',
-    height: '24px',
-    border: '4px solid #43a047',
-    borderTop: '4px solid transparent',
-    borderRadius: '50%',
-    animation: 'spin 1s linear infinite',
-  },
-  resultTitle: {
-    fontSize: '22px',
-    color: '#2e7d32',
-  },
-  resultCard: {
-    backgroundColor: '#e8f5e9',
-    padding: '20px',
-    borderRadius: '10px',
-    boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
-    marginBottom: '20px',
-  },
-};
