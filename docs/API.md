@@ -1,30 +1,34 @@
 # Dokumentasi API — Mangocek App
 
-Base URL (lokal): `http://localhost:5000`  
-Base URL (production): `http://<IP_EC2>:5000`
+Base URL (lokal): `http://localhost:5000/api`  
+Base URL (production): alamat backend ditambah `/api`, diatur di `frontend/.env.production`
 
 Semua request dan response menggunakan format **JSON**, kecuali endpoint `/predict` yang menerima `multipart/form-data`.
+
+Endpoint berakses Login atau Admin memerlukan header `Authorization: Bearer <token>`; `token` didapat dari `/login` dan berlaku 7 hari. Tanpa token yang sah dibalas 401, bukan admin dibalas 403.
 
 ---
 
 ## Daftar Endpoint
 
-| Metode | Endpoint | Deskripsi |
-|--------|----------|-----------|
-| POST | `/register` | Daftar akun baru |
-| POST | `/login` | Login pengguna |
-| POST | `/predict` | Prediksi kualitas buah mangga (CNN) |
-| GET | `/prediksi-log` | Riwayat hasil prediksi |
-| POST | `/simpan-diagnosa` | Simpan hasil diagnosa gejala |
-| GET | `/hasil-diagnosa` | Riwayat hasil diagnosa gejala |
-| GET | `/knowledge-base` | Ambil semua data penyakit + gejala + pengendalian |
-| POST | `/penyakit` | Tambah data penyakit baru |
-| PUT | `/penyakit/:id` | Edit data penyakit |
-| DELETE | `/penyakit/:id` | Hapus data penyakit |
-| GET | `/users` | Daftar semua pengguna |
-| PUT | `/users/:id` | Edit data pengguna |
-| DELETE | `/users/:id` | Hapus pengguna |
-| POST | `/chatbot` | Kirim pesan ke MangoBot (AI) |
+| Metode | Endpoint | Akses | Deskripsi |
+|--------|----------|-------|-----------|
+| POST | `/register` | Publik | Daftar akun baru |
+| POST | `/login` | Publik | Masuk dan mendapat token |
+| GET | `/knowledge-base` | Publik | Semua penyakit, gejala, dan pengendalian |
+| POST | `/chatbot` | Publik | Kirim pesan ke MangoBot |
+| POST | `/predict` | Login | Prediksi kondisi buah dari foto |
+| POST | `/diagnosa` | Login | Diagnosis penyakit dari gejala |
+| GET | `/riwayat/prediksi` | Login | 10 prediksi terakhir milik sendiri |
+| GET | `/riwayat/diagnosa` | Login | 10 diagnosis terakhir milik sendiri |
+| GET | `/stats` | Admin | Jumlah pengguna, prediksi, dan penyakit |
+| GET | `/prediksi-log` | Admin | Riwayat prediksi semua pengguna |
+| POST | `/penyakit` | Admin | Tambah penyakit |
+| PUT | `/penyakit/:id` | Admin | Ubah penyakit |
+| DELETE | `/penyakit/:id` | Admin | Hapus penyakit |
+| GET | `/users` | Admin | Daftar pengguna |
+| PUT | `/users/:id` | Admin | Ubah pengguna |
+| DELETE | `/users/:id` | Admin | Hapus pengguna |
 
 ---
 
@@ -93,7 +97,8 @@ Login menggunakan email dan password.
     "username": "budi",
     "email": "budi@email.com",
     "role": "user"
-  }
+  },
+  "token": "<JWT>"
 }
 ```
 
@@ -106,6 +111,8 @@ Login menggunakan email dan password.
   "message": "Email atau password salah"
 }
 ```
+
+**Response — 429 Too Many Requests**: lebih dari 10 login gagal dari satu IP, atau 50 untuk satu email, dalam 15 menit.
 
 ---
 
@@ -121,12 +128,13 @@ Mengirimkan gambar buah mangga untuk diprediksi kualitasnya menggunakan model CN
 
 | Field | Tipe | Keterangan |
 |-------|------|------------|
-| `image` | File (gambar) | Foto buah mangga (JPG/PNG) |
+| `image` | File (gambar) | Foto buah mangga (JPG, PNG, atau WebP), maksimal 10 MB |
 
 **Contoh dengan cURL**
 
 ```bash
-curl -X POST http://localhost:5000/predict \
+curl -X POST http://localhost:5000/api/predict \
+  -H "Authorization: Bearer $TOKEN" \
   -F "image=@/path/to/mangga.jpg"
 ```
 
@@ -142,27 +150,24 @@ curl -X POST http://localhost:5000/predict \
 > Nilai `confidence` dalam persen (0–100).  
 > Nilai `label` adalah salah satu dari: `"Busuk"`, `"Masak"`, `"Muda"`.
 
-**Response — 400 Bad Request**
+**Response gagal** berbentuk `{ "error": "<penjelasan>" }`:
 
-```json
-{
-  "error": "Gambar tidak ditemukan."
-}
-```
+| Kode | Penyebab |
+|------|----------|
+| 400 | Tidak ada gambar, atau lebih dari satu file |
+| 413 | Ukuran lebih dari 10 MB |
+| 415 | Isi file bukan JPG, PNG, atau WebP |
+| 422 | Kepercayaan model di bawah 60%, atau foto tidak terlihat seperti mangga |
+| 429 | Lebih dari 20 foto per menit |
+| 500 | ML service bermasalah |
 
-**Response — 500 Internal Server Error**
-
-```json
-{
-  "error": "Error saat prediksi gambar"
-}
-```
+Foto yang ditolak tidak masuk riwayat. File sementara di server selalu dihapus setelah diproses.
 
 ---
 
 ### `GET /prediksi-log`
 
-Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin**: sertakan header `Authorization: Bearer <token>`. Tanpa token dibalas 401, bukan admin dibalas 403.
+Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin**: sertakan header `Authorization: Bearer <token>`. Tanpa token dibalas 401, bukan admin dibalas 403. `id_user` kosong untuk prediksi lama atau bila akunnya sudah dihapus.
 
 **Response — 200 OK**
 
@@ -170,6 +175,8 @@ Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin*
 [
   {
     "id": 5,
+    "id_user": 2,
+    "username": "budi",
     "label": "Masak",
     "confidence": 94.72,
     "nama_file": "mangga.jpg",
@@ -177,6 +184,8 @@ Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin*
   },
   {
     "id": 4,
+    "id_user": null,
+    "username": null,
     "label": "Busuk",
     "confidence": 88.13,
     "nama_file": "foto2.png",
@@ -189,46 +198,48 @@ Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin*
 
 ## Diagnosa Gejala
 
-### `POST /simpan-diagnosa`
+### `POST /diagnosa`
 
-Menyimpan hasil diagnosa berbasis gejala dari halaman Pakar.
+Mencocokkan keluhan dengan gejala di basis data dan menyimpannya di riwayat pengguna. Pisahkan tiap gejala dengan koma, titik, atau "dan". Maksimal 1000 karakter.
 
 **Request Body**
 
 ```json
-{
-  "nama_penyakit": "Antraknose",
-  "skor": 0.85,
-  "gejala": ["Daun gugur", "Bunga terlihat bintik-bintik kecil"]
-}
+{ "teks": "daun kering dan berlubang" }
 ```
 
-**Response — 200 OK**
+**Response — 200 OK**, diurutkan dari gejala cocok terbanyak. `hasil` kosong bila tidak ada yang cocok.
 
 ```json
 {
-  "message": "Diagnosa berhasil disimpan."
+  "hasil": [
+    {
+      "id": 1,
+      "nama": "Antraknose",
+      "cocok": ["Daun kering", "Daun berlubang"],
+      "totalGejala": 12,
+      "pengendalian": ["Bagian yang terserang dipotong dan dibakar"]
+    }
+  ]
 }
 ```
+
+**Response — 400 Bad Request**: `{ "message": "Tulis gejala yang terlihat." }`
 
 ---
 
-### `GET /hasil-diagnosa`
+## Riwayat Pengguna
 
-Mengambil riwayat hasil diagnosa gejala, diurutkan dari yang terbaru.
-
-**Response — 200 OK**
+### `GET /riwayat/prediksi`
 
 ```json
-[
-  {
-    "id": 1,
-    "nama_penyakit": "Antraknose",
-    "skor": 0.85,
-    "gejala_terpilih": ["Daun gugur", "Bunga terlihat bintik-bintik kecil"],
-    "waktu": "2026-06-04T08:00:00.000Z"
-  }
-]
+[{ "id": 5, "label": "Masak", "confidence": 94.72, "nama_file": "mangga.jpg", "waktu": "2026-12-23T10:30:00.000Z" }]
+```
+
+### `GET /riwayat/diagnosa`
+
+```json
+[{ "id": 1, "teks": "daun gugur", "hasil": [{ "nama": "Antraknose", "cocok": 1, "totalGejala": 12 }], "waktu": "2026-12-23T10:30:00.000Z" }]
 ```
 
 ---
@@ -458,11 +469,11 @@ users          → id, username, email, password, role
 penyakit       → id, nama
 gejala         → id, id_penyakit (FK), deskripsi
 pengendalian   → id, id_penyakit (FK), tindakan
-hasil_diagnosa → id, nama_penyakit, skor, gejala_terpilih (JSON), waktu
-prediksi_log   → id, label, confidence, nama_file, waktu
+diagnosa_log   → id, id_user (FK), teks, hasil (JSON), waktu
+prediksi_log   → id, id_user (FK, boleh kosong), label, confidence, nama_file, waktu
 ```
 
-Tabel `gejala` dan `pengendalian` menggunakan `ON DELETE CASCADE` — saat penyakit dihapus, semua gejala dan pengendalian terkait ikut terhapus otomatis.
+Tabel `gejala` dan `pengendalian` menggunakan `ON DELETE CASCADE` — saat penyakit dihapus, semua gejala dan pengendalian terkait ikut terhapus otomatis. Saat pengguna dihapus, riwayat diagnosisnya ikut terhapus, sedangkan riwayat prediksinya tetap ada tanpa nama.
 
 ---
 
@@ -473,5 +484,8 @@ Tabel `gejala` dan `pengendalian` menggunakan `ON DELETE CASCADE` — saat penya
 | 200 | Berhasil |
 | 201 | Data berhasil dibuat |
 | 400 | Request tidak valid / field kosong |
-| 401 | Kredensial salah |
+| 401 | Kredensial salah atau token tidak sah |
+| 403 | Bukan admin |
+| 413, 415, 422 | Foto ditolak, lihat `/predict` |
+| 429 | Melewati batas permintaan |
 | 500 | Kesalahan internal server |

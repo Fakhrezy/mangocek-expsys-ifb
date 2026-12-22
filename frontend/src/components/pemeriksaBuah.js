@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ImageUp, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
+import API_BASE from '../config';
 import { authHeader } from '../lib/auth';
 import Mangga from './mangga';
 import { buttonVariants } from './ui/button';
 import { Card } from './ui/card';
-
-const API_DIRECT = process.env.REACT_APP_API_BASE || 'https://3.106.121.121/api';
 
 // Dipakai halaman Deteksi dan panel Prediksi di dashboard.
 export default function PemeriksaBuah({ onNewLog }) {
@@ -24,7 +23,7 @@ export default function PemeriksaBuah({ onNewLog }) {
     const formData = new FormData();
     formData.append('image', file);
     try {
-      const res = await fetch(`${API_DIRECT}/predict`, { method: 'POST', headers: authHeader(), body: formData });
+      const res = await fetch(`${API_BASE}/predict`, { method: 'POST', headers: authHeader(), body: formData });
       const data = await res.json();
       if (res.ok) {
         setResult({ ok: true, label: data.label, confidence: Number(data.confidence) });
@@ -44,7 +43,7 @@ export default function PemeriksaBuah({ onNewLog }) {
   return (
     <Card className="grid max-w-3xl gap-6 p-6 md:grid-cols-2">
       <div>
-        <input id="foto-mangga" className="peer sr-only" type="file" accept="image/*" onChange={handleUpload} disabled={loading} />
+        <input id="foto-mangga" className="peer sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleUpload} disabled={loading} />
         <label htmlFor="foto-mangga" className="flex h-64 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-input bg-muted p-4 text-center transition-colors hover:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
           {preview ? (
             <img src={preview} alt="Foto mangga yang dipilih" className="max-h-full max-w-full rounded-md object-contain" />
@@ -52,7 +51,7 @@ export default function PemeriksaBuah({ onNewLog }) {
             <>
               <ImageUp className="mb-2 size-6 text-muted-foreground" />
               <span className="text-sm font-medium">Pilih foto mangga</span>
-              <span className="text-sm text-muted-foreground">PNG atau JPG, satu buah per foto</span>
+              <span className="text-sm text-muted-foreground">JPG, PNG, atau WebP, maksimal 10 MB</span>
             </>
           )}
         </label>
@@ -70,7 +69,7 @@ export default function PemeriksaBuah({ onNewLog }) {
             {status === 'kosong' && (
               <>
                 <p className="font-medium">Hasil akan muncul di sini</p>
-                <p className="mt-1 text-sm text-muted-foreground">Foto dinilai sebagai salah satu dari tiga kondisi: muda, masak, atau busuk.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Foto satu buah dari dekat dengan cahaya cukup. Foto dikirim ke Google Gemini untuk memastikan isinya mangga.</p>
               </>
             )}
             {status === 'gagal' && <p className="flex items-center gap-2 text-sm font-medium text-destructive"><TriangleAlert className="size-4 shrink-0" /> {result.msg}</p>}

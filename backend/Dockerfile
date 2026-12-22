@@ -18,7 +18,7 @@ COPY package*.json ./
 RUN npm ci --only=production
 
 
-COPY server.js predict.py app.py check.py ./
+COPY server.js diagnosa.js predict.py app.py check.py ./
 COPY cnn_model_mangga.h5 ./
 
 RUN mkdir -p uploads

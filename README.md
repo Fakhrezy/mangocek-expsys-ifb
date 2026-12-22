@@ -240,7 +240,7 @@ mysql -u root -p mangocek_db < database/init.sql
 
 ```bash
 cd backend
-pip install -r requirements.txt
+pip install -r requirements.ml.txt
 python app.py
 ```
 

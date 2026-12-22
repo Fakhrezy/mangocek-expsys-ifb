@@ -1,131 +1,97 @@
-import { useState, useEffect } from 'react';
-import API_BASE from '../config';
+import { useState } from 'react';
 import { motion } from 'motion/react';
 import { LoaderCircle, Stethoscope } from 'lucide-react';
+import RiwayatSaya from '../components/riwayatSaya';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Label, Textarea } from '../components/ui/input';
+import API_BASE from '../config';
+import { authHeader } from '../lib/auth';
 
 export default function PakarPage() {
-  const [knowledgeBase, setKnowledgeBase] = useState([]);
-  const [loadingKB, setLoadingKB] = useState(true);
-  const [selectedGejala, setSelectedGejala] = useState([]);
-  const [hasil, setHasil] = useState([]);
-  const [inputTeks, setInputTeks] = useState('');
+  const [teks, setTeks] = useState('');
+  const [hasil, setHasil] = useState(null);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [versi, setVersi] = useState(0);
 
-  useEffect(() => {
-    fetch(`${API_BASE}/knowledge-base`)
-      .then(res => res.json())
-      .then(data => { setKnowledgeBase(Array.isArray(data) ? data : []); setLoadingKB(false); })
-      .catch(() => setLoadingKB(false));
-  }, []);
-
-  const semuaGejala = knowledgeBase.flatMap(p => p.gejala);
-
-  const stemmerIndonesia = (word) => {
-    return word
-      .replace(/^(me|di|ter|ke|se|ber|pe|per|peng|pen|pem|men|mem|meny)/, '')
-      .replace(/(kan|an|i|nya|lah|kah)$/, '');
-  };
-
-  const tokenize = (text) => {
-    return text
-      .toLowerCase()
-      .replace(/[^\w\s]/g, '')
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(stemmerIndonesia);
-  };
-
-  const cosineSimilarity = (a, b) => {
-    const allWords = [...new Set([...a, ...b])];
-    const vecA = allWords.map(word => a.filter(w => w === word).length);
-    const vecB = allWords.map(word => b.filter(w => w === word).length);
-    const dotProduct = vecA.reduce((sum, val, i) => sum + val * vecB[i], 0);
-    const magnitudeA = Math.sqrt(vecA.reduce((sum, val) => sum + val * val, 0));
-    const magnitudeB = Math.sqrt(vecB.reduce((sum, val) => sum + val * val, 0));
-    return magnitudeA && magnitudeB ? dotProduct / (magnitudeA * magnitudeB) : 0;
-  };
-
-  // Terima gejalaIDs langsung agar tidak bergantung pada state yang belum terupdate
-  const handleDiagnosa = (gejalaIDs = selectedGejala) => {
-    const hasilDeteksi = knowledgeBase.map(p => {
-      const cocok = p.gejala.filter(g => gejalaIDs.includes(g.id));
-      return { ...p, jumlahCocok: cocok.length };
-    }).filter(p => p.jumlahCocok > 0);
-
-    hasilDeteksi.sort((a, b) => b.jumlahCocok - a.jumlahCocok);
-    setHasil(hasilDeteksi);
-    return hasilDeteksi;
-  };
-
-  const handleDiagnosaNLP = () => {
-    if (!inputTeks.trim()) return;
+  const handleDiagnosa = async (e) => {
+    e.preventDefault();
     setLoading(true);
-
-    setTimeout(() => {
-      const tokenInput = tokenize(inputTeks);
-
-      const cocokGejala = semuaGejala.filter(g => {
-        const tokenGejala = tokenize(g.deskripsi);
-        return cosineSimilarity(tokenInput, tokenGejala) > 0.5;
+    setError('');
+    setHasil(null);
+    try {
+      const res = await fetch(`${API_BASE}/diagnosa`, {
+        method: 'POST',
+        headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teks }),
       });
-
-      const cocokIDs = cocokGejala.map(g => g.id);
-      setSelectedGejala(cocokIDs);
-
-      // Kirim IDs langsung untuk menghindari bug state async
-      handleDiagnosa(cocokIDs);
-
+      const data = await res.json();
+      if (res.ok) {
+        setHasil(data.hasil);
+        setVersi((v) => v + 1);
+      } else {
+        setError(data.message || 'Diagnosis gagal. Coba lagi.');
+      }
+    } catch {
+      setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
+    } finally {
       setLoading(false);
-    }, 1000);
+    }
   };
-
-  if (loadingKB) {
-    return (
-      <main className="container max-w-3xl py-10">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Memuat basis data penyakit...</p>
-      </main>
-    );
-  }
 
   return (
     <main className="container max-w-3xl pb-28 pt-10">
       <h1 className="text-3xl font-semibold">Diagnosa penyakit</h1>
-      <p className="mt-2 text-muted-foreground">Tuliskan gejala yang terlihat pada daun, batang, bunga, atau buah.</p>
+      <p className="mt-2 text-muted-foreground">Tuliskan semua gejala yang terlihat pada daun, batang, bunga, atau buah.</p>
 
-      <Card className="mt-6 grid gap-3 p-6">
-        <Label htmlFor="gejala">Gejala tanaman</Label>
-        <Textarea id="gejala" rows={4} placeholder="Contoh: daun bintik-bintik hitam" value={inputTeks} onChange={(e) => setInputTeks(e.target.value)} />
-        <Button className="justify-self-start" onClick={handleDiagnosaNLP} disabled={loading || !inputTeks.trim()}>
-          {loading ? <LoaderCircle className="animate-spin" /> : <Stethoscope />} Diagnosa
-        </Button>
+      <Card className="mt-6 p-6">
+        <form className="grid gap-3" onSubmit={handleDiagnosa}>
+          <Label htmlFor="gejala">Gejala tanaman</Label>
+          <Textarea id="gejala" rows={4} maxLength={1000} aria-describedby="gejala-bantuan" placeholder="Contoh: daun kering dan berlubang, buahnya busuk" value={teks} onChange={(e) => setTeks(e.target.value)} />
+          <p id="gejala-bantuan" className="text-sm text-muted-foreground">Pisahkan tiap gejala dengan koma dan sebutkan bagian tanamannya.</p>
+          <Button type="submit" className="justify-self-start" disabled={loading || !teks.trim()}>
+            {loading ? <LoaderCircle className="animate-spin" /> : <Stethoscope />} Diagnosa
+          </Button>
+        </form>
       </Card>
 
       <div aria-live="polite">
-        {!loading && hasil.length === 0 && inputTeks && selectedGejala.length === 0 && (
-          <p className="mt-4 text-sm text-muted-foreground">Belum ada gejala yang cocok. Tulis satu gejala dengan lebih rinci, lalu tekan Diagnosa.</p>
-        )}
-
-        {!loading && hasil.length > 0 && (
+        {error && <p className="mt-4 text-sm font-medium text-destructive">{error}</p>}
+        {hasil?.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Belum ada gejala yang cocok. Sebutkan bagian tanaman dan perubahannya, misalnya "daun menggulung".</p>}
+        {hasil?.length > 0 && (
           <motion.section className="mt-8 grid gap-4" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: 'easeOut' }}>
             <h2 className="text-lg font-semibold">Kemungkinan penyakit</h2>
             {hasil.map((p) => (
               <Card key={p.id}>
                 <CardHeader>
                   <CardTitle>{p.nama}</CardTitle>
-                  <CardDescription>{p.jumlahCocok} dari {p.gejala.length} gejala cocok</CardDescription>
+                  <CardDescription>{p.cocok.length} dari {p.totalGejala} gejala cocok</CardDescription>
                 </CardHeader>
-                <CardContent className="text-sm">
-                  <h3 className="font-medium">Pengendalian</h3>
-                  <ul className="mt-2 list-disc space-y-1 pl-4">{p.pengendalian.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                <CardContent className="grid gap-6 text-sm sm:grid-cols-2">
+                  <div>
+                    <h3 className="font-medium">Gejala yang cocok</h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4">{p.cocok.map((t) => <li key={t}>{t}</li>)}</ul>
+                  </div>
+                  <div>
+                    <h3 className="font-medium">Pengendalian</h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4">{p.pengendalian.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                  </div>
                 </CardContent>
               </Card>
             ))}
           </motion.section>
         )}
       </div>
+
+      <RiwayatSaya jenis="diagnosa" versi={versi} kosong="Belum ada diagnosis.">
+        {(r) => (
+          <>
+            <p className="font-medium">{r.teks}</p>
+            <p className="text-muted-foreground">{r.hasil.length ? r.hasil.map((h) => h.nama).join(', ') : 'Tidak ada yang cocok'}</p>
+          </>
+        )}
+      </RiwayatSaya>
     </main>
   );
 }

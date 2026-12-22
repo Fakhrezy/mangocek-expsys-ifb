@@ -64,15 +64,16 @@ function Riwayat() {
       </div>
       <Table>
         <TableHeader>
-          <TableRow><TableHead>Hasil</TableHead><TableHead>Kepercayaan</TableHead><TableHead>Nama file</TableHead><TableHead>Waktu</TableHead></TableRow>
+          <TableRow><TableHead>Hasil</TableHead><TableHead>Kepercayaan</TableHead><TableHead>Pengguna</TableHead><TableHead>Nama file</TableHead><TableHead>Waktu</TableHead></TableRow>
         </TableHeader>
         <TableBody>
           {status !== 'siap' || rows.length === 0
-            ? <TableRow><TableCell colSpan={4} className="py-10 text-center text-muted-foreground">{pesan}</TableCell></TableRow>
+            ? <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">{pesan}</TableCell></TableRow>
             : rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell><span className="flex items-center gap-2 font-medium"><Mangga kondisi={r.label} size={24} />{r.label}</span></TableCell>
                 <TableCell>{parseFloat(r.confidence).toFixed(1)}%</TableCell>
+                <TableCell>{r.username || '-'}</TableCell>
                 <TableCell className="text-muted-foreground">{r.nama_file || '-'}</TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">{new Date(r.waktu).toLocaleString('id-ID')}</TableCell>
               </TableRow>

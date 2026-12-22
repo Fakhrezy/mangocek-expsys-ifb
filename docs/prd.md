@@ -13,7 +13,7 @@ Mangocek adalah aplikasi web berbahasa Indonesia untuk membantu petani dan pembu
 3. **MangoBot**: menjawab pertanyaan seputar budidaya mangga dengan Gemini, berdasarkan data penyakit di database.
 4. **Dashboard**: tempat admin mengelola data penyakit, pengguna, dan riwayat prediksi.
 
-**Di luar cakupan saat ini:** deteksi penyakit dari foto (CNN hanya menilai kondisi buah), tanaman selain mangga, aplikasi mobile native, dan penyimpanan riwayat diagnosis atau chat.
+**Di luar cakupan saat ini:** deteksi penyakit dari foto (CNN hanya menilai kondisi buah), tanaman selain mangga, aplikasi mobile native, dan penyimpanan riwayat chat.
 
 ## 2. Pengguna dan hak akses
 
@@ -33,17 +33,20 @@ Pendaftaran selalu menghasilkan peran `user`. Akun admin dibuat backend saat sta
 |---|---|---|
 | F1 | Daftar dan masuk | Email unik; password disimpan sebagai hash bcrypt; sesi JWT berlaku 7 hari; admin diarahkan ke dashboard |
 | F2 | Informasi penyakit | Landing menampilkan semua penyakit dan bisa dicari dari nama atau gejala; memakai data bawaan bila server tidak terjangkau |
-| F3 | Diagnosis gejala | Pengguna menulis gejala bebas; hasil diurutkan dari jumlah gejala cocok terbanyak beserta pengendaliannya |
-| F4 | Deteksi buah | Pengguna mengunggah foto; tampil label dan tingkat kepercayaan; hasil tercatat di riwayat |
+| F3 | Diagnosis gejala | Pengguna menulis beberapa gejala sekaligus; hasil diurutkan dari jumlah gejala cocok terbanyak beserta gejala yang cocok dan pengendaliannya |
+| F4 | Deteksi buah | Pengguna mengunggah foto; tampil label dan tingkat kepercayaan; foto bukan mangga atau berkepercayaan di bawah 60% ditolak dengan penjelasan |
 | F5 | MangoBot | Hanya menjawab topik mangga; mengutip data penyakit dari database; mengingat percakapan selama halaman terbuka |
 | F6 | Kelola penyakit | Admin menambah, mengubah, dan menghapus penyakit; gejala dan pengendalian diisi satu per kolom; perubahan langsung dipakai landing, Pakar, dan MangoBot |
 | F7 | Kelola pengguna | Admin mengubah username/email dan menghapus pengguna |
 | F8 | Ringkasan dan riwayat | Admin melihat jumlah prediksi, penyakit, pengguna, serta riwayat prediksi |
+| F9 | Riwayat pribadi | Pengguna melihat 10 prediksi dan 10 diagnosis terakhir miliknya sendiri |
 
 ## 4. Kebutuhan nonfungsional
 
 - **Keamanan:** endpoint admin diperiksa di server, bukan hanya di tampilan. API key hanya ada di backend.
-- **Batas biaya AI:** MangoBot dibatasi 10 pesan/menit per IP dan `CHATBOT_DAILY_LIMIT` pesan/hari untuk seluruh server; pesan maksimal 1000 karakter; 20 riwayat terakhir.
+- **Batas permintaan:** 10 login gagal per IP dan 50 per email dalam 15 menit; 20 foto/menit per pengguna; foto maksimal 10 MB.
+- **Privasi:** foto dikirim ke Gemini untuk memastikan isinya mangga, dan ini diberitahukan di halaman Deteksi. File sementara dihapus setelah diproses.
+- **Batas biaya AI:** pemeriksaan foto dibatasi `CEK_MANGGA_DAILY_LIMIT` per hari. MangoBot dibatasi 10 pesan/menit per IP dan `CHATBOT_DAILY_LIMIT` pesan/hari untuk seluruh server; pesan maksimal 1000 karakter; 20 riwayat terakhir.
 - **Tampilan:** dapat dipakai di HP, dapat dioperasikan dengan keyboard, dan menghormati pengaturan "kurangi gerakan".
 - **Bahasa:** seluruh antarmuka dan jawaban AI berbahasa Indonesia yang mudah dipahami.
 
@@ -56,7 +59,7 @@ Browser (React)
 Backend (Express, port 5000) ---> MySQL 8 (data)
    |        |        |
    |        |        +----------> Google Cloud Storage (foto, opsional)
-   |        +-------------------> Gemini API (MangoBot)
+   |        +-------------------> Gemini API (MangoBot, pemeriksaan foto)
    v
 ML service (Flask + TensorFlow, port 5001, internal)
 ```
@@ -75,8 +78,10 @@ ML service (Flask + TensorFlow, port 5001, internal)
 ```
 backend/
   server.js               seluruh API
+  diagnosa.js             pencocokan gejala
+  test/                   tes otomatis backend
   app.py                  ML service (Flask)
-  predict.py              cara lama: prediksi lewat subprocess
+  predict.py              cadangan: prediksi lewat subprocess
   cnn_model_mangga.h5     model CNN (Git LFS, sekitar 134 MB)
   .env.example            contoh konfigurasi
 database/
@@ -103,21 +108,22 @@ docs/                     dokumentasi
 | `penyakit` | id, nama | |
 | `gejala` | id, id_penyakit, deskripsi | ikut terhapus bersama penyakitnya |
 | `pengendalian` | id, id_penyakit, tindakan | ikut terhapus bersama penyakitnya |
-| `prediksi_log` | id, label, confidence, nama_file, waktu | tidak menyimpan siapa yang mengunggah |
+| `prediksi_log` | id, id_user, label, confidence, nama_file, waktu | `id_user` kosong untuk data lama atau akun yang dihapus |
+| `diagnosa_log` | id, id_user, teks, hasil, waktu | ikut terhapus bersama akunnya |
 
-`init.sql` hanya dijalankan MySQL saat volume database masih kosong. Mengubah file itu tidak mengubah database yang sudah berjalan; belum ada sistem migrasi.
+`init.sql` hanya dijalankan MySQL saat volume database masih kosong. Mengubah file itu tidak mengubah database yang sudah berjalan; untuk itu, `siapkanSkema()` di `server.js` menambahkan tabel dan kolom baru saat backend start. Perubahan skema berikutnya perlu ditulis di kedua tempat.
 
 ## 7. Cara kerja fitur utama
 
-**Diagnosis (Pakar).** Berjalan sepenuhnya di browser (`pakarPage.js`), tanpa AI:
-1. Ambil semua penyakit dari `GET /api/knowledge-base`.
-2. Pecah masukan dan tiap gejala menjadi kata, lalu buang imbuhan secara sederhana.
-3. Gejala dianggap cocok bila cosine similarity di atas 0,5.
-4. Urutkan penyakit menurut jumlah gejala cocok.
+**Diagnosis (Pakar).** Berjalan di backend (`diagnosa.js`), tanpa AI:
+1. Pecah keluhan per gejala di koma, titik, "dan", dan kata hubung lain. Bagian tanaman diwarisi: "daun kering dan berlubang" menjadi "daun kering" dan "daun berlubang".
+2. Buang kata umum, ubah ke kata dasar dengan stemmer Sastrawi, dan samakan sinonim (mis. rontok dan gugur).
+3. Gejala cocok bila cosine similarity minimal 0,7, ada kata selain nama bagian tanaman yang sama, dan sama-sama ingkar atau tidak ("daun tidak gugur" bukan "daun gugur").
+4. Urutkan penyakit menurut jumlah gejala cocok, lalu proporsinya.
 
-Seluruh masukan dibandingkan sebagai satu kalimat, jadi menulis banyak gejala sekaligus menurunkan kecocokan. Satu gejala per diagnosis memberi hasil terbaik.
+Sinonim, kata umum, dan ambang dapat diubah di bagian atas `diagnosa.js`. Nilainya disetel dari contoh kalimat, belum diuji oleh ahli tanaman.
 
-**Deteksi (CNN).** Backend mengirim foto (base64) ke ML service. Foto diubah ke RGB 224x224 dan dinormalisasi 0-1; model mengembalikan `Busuk`, `Masak`, atau `Muda`. Urutan label di `app.py` harus sama dengan saat pelatihan. Model selalu memilih salah satu label, termasuk untuk foto yang bukan mangga.
+**Deteksi (CNN).** Backend mengirim foto (base64) ke ML service. Foto diubah ke RGB 224x224 dan dinormalisasi 0-1; model mengembalikan `Busuk`, `Masak`, atau `Muda`. Urutan label di `app.py` harus sama dengan saat pelatihan. Model selalu memilih salah satu label, termasuk untuk foto yang bukan mangga, sehingga backend menolak hasil di bawah 60% dan meminta Gemini memeriksa fotonya. Bila Gemini gagal, foto tetap dinilai CNN. Rinciannya di [AI.md](AI.md).
 
 **MangoBot.** Setiap pesan memuat seluruh data penyakit dari database ke system prompt, sehingga perubahan admin langsung berlaku. Riwayat dari browser disaring dulu: hanya teks dengan peran `user` atau `model`.
 
@@ -128,7 +134,7 @@ Semua endpoint berawalan `/api`. Yang memerlukan login memakai header `Authoriza
 | Akses | Endpoint |
 |---|---|
 | Publik | `POST /register`, `POST /login`, `GET /knowledge-base`, `POST /chatbot` |
-| Login | `POST /predict` (form-data, field `image`) |
+| Login | `POST /predict` (form-data, field `image`), `POST /diagnosa`, `GET /riwayat/prediksi`, `GET /riwayat/diagnosa` |
 | Admin | `GET /stats`, `GET /prediksi-log`, `POST /penyakit`, `PUT` dan `DELETE /penyakit/:id`, `GET /users`, `PUT` dan `DELETE /users/:id` |
 
 ## 8. Menjalankan secara lokal dengan Docker (disarankan)
@@ -165,6 +171,7 @@ Build pertama lama karena mengunduh TensorFlow. Backend baru start setelah datab
 | `ADMIN_PASSWORD` | Ya | Password admin; tanpa ini tidak ada akun admin di database baru |
 | `ADMIN_EMAIL` | - | Default `admin@mangocek.com` |
 | `CHATBOT_DAILY_LIMIT` | - | Default 500 |
+| `CEK_MANGGA_DAILY_LIMIT` | - | Default 500; `0` mematikan pemeriksaan foto oleh Gemini |
 | `TRUST_PROXY` | - | Jumlah proxy di depan backend; `0` untuk lokal |
 | `GCS_BUCKET_NAME`, `GCS_KEY_FILE` | - | Simpan foto ke Google Cloud Storage |
 | `DB_*`, `ML_SERVICE_URL` | - | Sudah diatur `docker-compose.yml` |
@@ -220,9 +227,18 @@ npm start                        # memakai .env.local dari langkah 8
 
 Menjalankan backend tanpa Docker juga bisa: sediakan MySQL, impor `database/init.sql`, ubah `DB_HOST` menjadi `localhost` dan `ML_SERVICE_URL` menjadi `http://localhost:5001` di `backend/.env`, jalankan `pip install -r requirements.ml.txt` dan `python app.py` di `backend/`, lalu `npm ci` dan `node server.js` di terminal lain.
 
+### Menjalankan tes
+
+```bash
+(cd backend && npm ci && npm test)
+(cd frontend && CI=true npm test)
+```
+
+Tes backend memalsukan database, model, dan Gemini, jadi bisa berjalan tanpa layanan lain. GitHub Actions menjalankan keduanya di setiap pull request, dan deploy hanya berjalan bila lolos.
+
 ## 10. Deploy produksi
 
-Push atau merge ke `main` menjalankan `.github/workflows/deploy.yml`: build tiga image, kirim ke AWS ECR, lalu perbarui backend di EC2 lewat SSH. Workflow ini **tidak** memperbarui container frontend dan ML yang sedang berjalan; langkah itu belum tercatat di repo.
+Push atau merge ke `main` menjalankan `.github/workflows/deploy.yml`: tes, build tiga image, kirim ke AWS ECR, lalu perbarui backend di EC2 lewat SSH. Workflow ini **tidak** memperbarui container frontend dan ML yang sedang berjalan; langkah itu belum tercatat di repo. Alamat API frontend diatur dengan `REACT_APP_API_BASE` di workflow dan `frontend/.env.production`.
 
 GitHub Secrets yang dibutuhkan: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `GEMINI_API_KEY`, `GCS_BUCKET_NAME`, `JWT_SECRET`, `ADMIN_PASSWORD`. Deploy backend dibatalkan bila dua yang terakhir kosong.
 
@@ -247,21 +263,16 @@ Kerjakan di branch terpisah dan gabungkan lewat pull request, karena `main` lang
 Prioritas di bawah adalah usulan, belum keputusan tim.
 
 **Prioritas tinggi**
-- CI mengambil kode tanpa Git LFS (`actions/checkout` butuh `lfs: true`), sehingga image berisi file penunjuk, bukan model.
-- Batasi ukuran dan jenis file di `/predict`, dan hapus foto dari `uploads/` setelah diproses.
-- Batasi percobaan login.
-- Tutup akses database dari luar server produksi.
-- Tambahkan tes otomatis. `App.test.js` masih bawaan Create React App dan gagal.
-
-**Prioritas menengah**
-- Diagnosis: cocokkan tiap gejala secara terpisah dan pakai stemmer Bahasa Indonesia yang lengkap.
-- Deteksi: tolak foto yang bukan mangga atau hasil berkepercayaan rendah; catat akurasi model dan asal dataset, yang belum terdokumentasi.
-- Simpan riwayat prediksi dan diagnosis per pengguna.
-- Satukan alamat API: `config.js` dan `pemeriksaBuah.js` masih punya alamat cadangan berbeda, dan variabel `REACT_APP_API_URL` tidak lagi dibaca kode.
-- Perbarui `API.md` (awalan `/api`, field `token`, serta `/simpan-diagnosa` dan `/hasil-diagnosa` yang tidak ada di backend) dan `AI.md` (alur CNN lewat Flask).
+- Dokumentasikan akurasi, dataset, dan kode pelatihan CNN di `AI.md`; tidak ada di repo dan hanya diketahui pembuat model.
+- Minta ahli tanaman menilai hasil diagnosis dengan contoh keluhan nyata, lalu setel sinonim dan ambangnya.
+- Uji penyaringan foto dengan foto mangga asli, terutama yang busuk, lalu setel `KEYAKINAN_MIN` di `server.js`.
+- Batasi port 5000 di server produksi hanya untuk CloudFront agar batas per IP tidak bisa dilewati.
 
 **Prioritas rendah**
 - Fitur lupa password dan ubah peran pengguna.
+- Pengguna dapat menghapus riwayatnya sendiri.
 - Sistem migrasi database dan connection pool.
 - Pindah dari Create React App, yang sudah tidak dikembangkan, ke Vite.
 - Pencarian data (RAG) untuk MangoBot bila penyakit sudah ratusan.
+
+Catatan dependensi: `overrides` di `backend/package.json` mengganti plugin Babel lama bawaan `sastrawijs` yang tidak dipakai saat berjalan dan memiliki celah keamanan.

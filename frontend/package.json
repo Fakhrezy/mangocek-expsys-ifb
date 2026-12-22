@@ -49,5 +49,15 @@
   "devDependencies": {
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7"
+  },
+  "jest": {
+    "moduleNameMapper": {
+      "^react-router-dom$": "<rootDir>/node_modules/react-router-dom/dist/index.js",
+      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js",
+      "^react-router$": "<rootDir>/node_modules/react-router/dist/development/index.js",
+      "^motion/react$": "<rootDir>/node_modules/motion/dist/cjs/react.js",
+      "^@radix-ui/utils/is-development$": "<rootDir>/node_modules/@radix-ui/utils/dist/conditional/is-development.true.js",
+      "^@radix-ui/utils/(.+)$": "<rootDir>/node_modules/@radix-ui/utils/dist/$1.js"
+    }
   }
 }
