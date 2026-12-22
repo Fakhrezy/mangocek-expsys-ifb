@@ -4,12 +4,13 @@ process.env.GEMINI_API_KEY = 'tes';
 process.env.ML_SERVICE_URL = 'http://ml-palsu';
 process.env.GCS_BUCKET_NAME = '';
 process.env.CEK_MANGGA_DAILY_LIMIT = '500';
-process.env.TRUST_PROXY = '0';
+process.env.TRUST_PROXY = '1'; // tes berganti IP lewat X-Forwarded-For
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const axios = require('axios');
 const mysql = require('mysql2/promise');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
@@ -21,6 +22,7 @@ const kb = [
   { id: 3, nama: 'C', gejala: ['Batang/cabang mengeluarkan blendok', 'Pembuahan tidak terjadi'], pengendalian: ['Kerok'] },
 ].map((p) => ({ ...p, gejala: p.gejala.map((deskripsi, i) => ({ id: p.id * 10 + i, deskripsi })) }));
 
+const pemilik = { id: 9, username: 'p', email: 'pemilik@tes.id', role: 'user', password: bcrypt.hashSync('benar', 4) };
 let sqlTercatat, cnn, balasanGemini;
 mysql.createConnection = async () => ({
   execute: async (sql, params) => {
@@ -28,6 +30,7 @@ mysql.createConnection = async () => ({
     if (sql.startsWith('SELECT * FROM penyakit')) return [kb.map(({ id, nama }) => ({ id, nama }))];
     if (sql.startsWith('SELECT * FROM gejala')) return [kb.find((p) => p.id === params[0]).gejala];
     if (sql.startsWith('SELECT * FROM pengendalian')) return [kb.find((p) => p.id === params[0]).pengendalian.map((tindakan) => ({ tindakan }))];
+    if (sql.startsWith('SELECT * FROM users') && params[0] === 'pemilik@tes.id') return [[pemilik]];
     return [[]];
   },
   end: async () => {},
@@ -139,8 +142,24 @@ test('endpoint admin menolak pengunjung dan pengguna biasa', async () => {
   }
 });
 
-test('login gagal dibatasi 10 kali', async () => {
+const masuk = async (email, password, ip) => (await kirimJson('/login', { email, password }, { 'X-Forwarded-For': ip })).status;
+
+test('login gagal dibatasi 10 kali per IP', async () => {
   const status = [];
-  for (let i = 0; i < 11; i++) status.push((await kirimJson('/login', { email: 'a@b.c', password: 'salah' })).status);
+  for (let i = 0; i < 11; i++) status.push(await masuk('a@b.c', 'salah', '10.0.0.1'));
   assert.deepEqual(status, [...Array(10).fill(401), 429]);
+});
+
+test('email yang disamakan MySQL tidak bisa dipakai untuk menghindari batas', async () => {
+  for (const email of ['pemil\u00edk@tes.id', 'pemilik\u0000@tes.id', 'pemilik\u200b@tes.id', ['pemilik@tes.id']]) {
+    assert.equal(await masuk(email, 'salah', '10.0.0.2'), 400);
+  }
+  assert.equal(await masuk(' PEMILIK@tes.id ', 'benar', '10.0.0.3'), 200);
+});
+
+test('serangan dari banyak IP ditahan tanpa mengunci pemilik di IP yang dikenal', async () => {
+  assert.equal(await masuk('pemilik@tes.id', 'benar', '10.0.0.4'), 200);
+  for (let i = 0; i < 50; i++) assert.equal(await masuk('Pemilik@tes.id', 'salah', `10.1.0.${i}`), 401);
+  assert.equal(await masuk('pemilik@tes.id', 'salah', '10.2.0.1'), 429);
+  assert.equal(await masuk('pemilik@tes.id', 'benar', '10.0.0.4'), 200);
 });

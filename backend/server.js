@@ -100,18 +100,27 @@ const requireAdmin = (req, res, next) => {
 
 // --- Auth endpoints ---
 
+// MySQL menganggap "ádmin" sama dengan "admin", jadi hanya ASCII yang diterima
+// agar kunci pembatas selalu menunjuk akun yang sama dengan hasil query.
+const rapikanEmail = (email) => {
+  const rapi = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  return /^[\x21-\x7e]+@[\x21-\x7e]+$/.test(rapi) ? rapi : null;
+};
+
 router.post('/register', async (req, res) => {
   const { username, email, password } = req.body;
   if (!username || !email || !password) {
     return res.status(400).json({ message: 'Semua field wajib diisi (username, email, password).' });
   }
+  const emailRapi = rapikanEmail(email);
+  if (!emailRapi) return res.status(400).json({ message: 'Format email tidak valid.' });
 
   try {
     const conn = await mysql.createConnection(dbConfig);
     const hashed = await bcrypt.hash(password, 10);
     await conn.execute(
       'INSERT INTO users (username, email, password) VALUES (?, ?, ?)',
-      [username, email, hashed]
+      [username, emailRapi, hashed]
     );
     await conn.end();
     res.status(201).json({ message: 'Registrasi berhasil' });
@@ -124,7 +133,7 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// Hanya login gagal yang dihitung. Batas per email menahan penyerang yang berganti IP.
+// Hanya login gagal yang dihitung.
 const loginGagal = (limit, lainnya = {}) => rateLimit({
   windowMs: 15 * 60 * 1000,
   limit,
@@ -133,11 +142,27 @@ const loginGagal = (limit, lainnya = {}) => rateLimit({
   ...lainnya,
 });
 const loginLimitPerIp = loginGagal(10);
-const loginLimitPerEmail = loginGagal(50, { keyGenerator: (req) => String(req.body?.email).trim().toLowerCase() });
 
-router.post('/login', loginLimitPerIp, loginLimitPerEmail, async (req, res) => {
+// Batas per email menahan penyerang yang berganti IP. IP yang pernah berhasil masuk ke akun itu
+// dikecualikan, supaya pemilik akun tidak ikut terkunci oleh serangan orang lain.
+// ponytail: disimpan di memori, hilang saat restart; pindahkan ke database jika server lebih dari satu.
+const ipDikenal = new Set();
+const kunciIp = (req) => `${req.body.email}|${req.ip}`;
+const loginLimitPerEmail = loginGagal(50, {
+  keyGenerator: (req) => req.body.email,
+  skip: (req) => ipDikenal.has(kunciIp(req)),
+});
+
+const periksaLogin = (req, res, next) => {
+  const { email, password } = req.body || {};
+  if (typeof password !== 'string' || !email || !password) return res.status(400).json({ message: 'Email dan password diperlukan.' });
+  req.body.email = rapikanEmail(email);
+  if (!req.body.email) return res.status(400).json({ message: 'Format email tidak valid.' });
+  next();
+};
+
+router.post('/login', loginLimitPerIp, periksaLogin, loginLimitPerEmail, async (req, res) => {
   const { email, password } = req.body;
-  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) return res.status(400).json({ message: 'Email dan password diperlukan.' });
 
   try {
     const conn = await mysql.createConnection(dbConfig);
@@ -166,6 +191,7 @@ router.post('/login', loginLimitPerIp, loginLimitPerEmail, async (req, res) => {
     await conn.end();
 
     if (!isValid) return res.status(401).json({ message: 'Email atau password salah' });
+    ipDikenal.add(kunciIp(req));
 
     const token = jwt.sign(
       { id: user.id, username: user.username, email: user.email, role: user.role },

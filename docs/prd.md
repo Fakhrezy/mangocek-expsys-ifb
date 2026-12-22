@@ -44,7 +44,7 @@ Pendaftaran selalu menghasilkan peran `user`. Akun admin dibuat backend saat sta
 ## 4. Kebutuhan nonfungsional
 
 - **Keamanan:** endpoint admin diperiksa di server, bukan hanya di tampilan. API key hanya ada di backend.
-- **Batas permintaan:** 10 login gagal per IP dan 50 per email dalam 15 menit; 20 foto/menit per pengguna; foto maksimal 10 MB.
+- **Batas permintaan:** 10 login gagal per IP dan 50 per email dalam 15 menit (IP yang pernah berhasil masuk ke akun itu dikecualikan dari batas email); 20 foto/menit per pengguna; foto maksimal 10 MB.
 - **Privasi:** foto dikirim ke Gemini untuk memastikan isinya mangga, dan ini diberitahukan di halaman Deteksi. File sementara dihapus setelah diproses.
 - **Batas biaya AI:** pemeriksaan foto dibatasi `CEK_MANGGA_DAILY_LIMIT` per hari. MangoBot dibatasi 10 pesan/menit per IP dan `CHATBOT_DAILY_LIMIT` pesan/hari untuk seluruh server; pesan maksimal 1000 karakter; 20 riwayat terakhir.
 - **Tampilan:** dapat dipakai di HP, dapat dioperasikan dengan keyboard, dan menghormati pengaturan "kurangi gerakan".
