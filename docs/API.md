@@ -162,7 +162,7 @@ curl -X POST http://localhost:5000/predict \
 
 ### `GET /prediksi-log`
 
-Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru.
+Mengambil seluruh riwayat prediksi, diurutkan dari yang terbaru. **Khusus admin**: sertakan header `Authorization: Bearer <token>`. Tanpa token dibalas 401, bukan admin dibalas 403.
 
 **Response — 200 OK**
 
@@ -420,6 +420,8 @@ Mengirimkan pesan ke MangoBot dan mendapatkan balasan dari Gemini AI. Mendukung 
   ]
 }
 ```
+
+> Batas: `message` maksimal 1000 karakter, 10 pesan per menit per IP, dan `CHATBOT_DAILY_LIMIT` pesan per hari untuk seluruh server (default 500). Lewat batas dibalas 429. Hanya 20 entri `history` terakhir yang dipakai.
 
 > Field `history` bersifat opsional. Kirim array kosong `[]` atau hilangkan field ini untuk percakapan baru.
 

@@ -55,10 +55,18 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            if [ -z '${{ secrets.JWT_SECRET }}' ]; then
+              echo 'Deploy dibatalkan: secret JWT_SECRET belum diisi di GitHub.'
+              exit 1
+            fi
             cd ~/mangocek-expsys-ifb
             git pull origin main
-            cat > backend/.env << EOF
+            cat > backend/.env << 'EOF'
             GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+            JWT_SECRET=${{ secrets.JWT_SECRET }}
+            ADMIN_EMAIL=admin@mangocek.com
+            ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
+            TRUST_PROXY=1
             DB_HOST=${{ secrets.DB_HOST }}
             DB_USER=${{ secrets.DB_USER }}
             DB_PASSWORD=${{ secrets.DB_PASSWORD }}

@@ -113,7 +113,7 @@ numpy          # operasi array / preprocessing
 | Atribut | Nilai |
 |---------|-------|
 | Provider | Google Gemini AI |
-| Model | `gemini-2.5-flash` |
+| Model | `gemini-3.5-flash-lite` |
 | SDK | `@google/generative-ai` v0.24.1 |
 | Bahasa respons | Bahasa Indonesia |
 | Dukungan multi-turn | Ya (via `history`) |
@@ -136,6 +136,10 @@ MangoBot dikonfigurasi dengan **system prompt** yang membatasi topik percakapan 
 
 **Pertanyaan di luar topik** dijawab dengan kalimat standar:
 > *"Maaf, saya hanya dapat membantu pertanyaan seputar pertanian tanaman buah mangga. Silakan tanyakan hal yang berkaitan dengan tanaman mangga 🥭"*
+
+### Basis Data Penyakit
+
+Setiap permintaan ke `/chatbot` membaca tabel `penyakit`, `gejala`, dan `pengendalian` dari MySQL, lalu menyertakannya di system prompt. Perubahan yang dibuat admin di dashboard langsung berlaku tanpa restart. Jika database gagal dibaca, MangoBot tetap menjawab dengan prompt dasar.
 
 ### Alur Percakapan Multi-Turn
 
@@ -184,7 +188,7 @@ Urutan harus selalu bergantian: `user` → `model` → `user` → `model` ...
 
 ```javascript
 const model = genAI.getGenerativeModel({
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   systemInstruction: SYSTEM_PROMPT,   // membatasi topik ke pertanian mangga
 });
 
@@ -242,5 +246,5 @@ Cara mendapatkan API key: [Google AI Studio](https://aistudio.google.com/app/api
 
 ### Gemini AI
 - Biaya API dihitung per token (input + output). Pantau penggunaan di [Google AI Studio](https://aistudio.google.com).
-- Model `gemini-2.5-flash` dipilih karena lebih hemat biaya dibanding Gemini Pro dengan latensi lebih rendah, cocok untuk chatbot.
+- Model `gemini-3.5-flash-lite` dipilih karena menggantikan `gemini-2.5-flash` yang dipensiunkan Google pada 1 Desember 2026.
 - Jika API key tidak di-set atau tidak valid, endpoint `/chatbot` mengembalikan status 500.

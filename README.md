@@ -46,11 +46,28 @@ Edit `backend/.env` dan isi variabel berikut:
 ```
 GEMINI_API_KEY=isi_dengan_api_key_kamu
 JWT_SECRET=isi_dengan_string_acak_panjang
+ADMIN_PASSWORD=isi_password_admin
 ```
 
 `GEMINI_API_KEY` dari [Google AI Studio](https://aistudio.google.com/). `JWT_SECRET` bisa string acak apa saja (gunakan yang panjang dan unik di production).
 
-### 2. Build dan jalankan
+Akun admin dibuat saat backend start dari `ADMIN_EMAIL` (default `admin@mangocek.com`) dan `ADMIN_PASSWORD`. Untuk mengganti password admin, ubah nilainya lalu jalankan `docker compose up -d backend`.
+
+### 2. Build frontend
+
+Image frontend memakai hasil build, jadi build dulu di komputer Anda (butuh Node.js):
+
+```bash
+cd frontend
+echo "REACT_APP_API_BASE=http://localhost:5000/api" > .env.local
+npm ci
+npm run build
+cd ..
+```
+
+Tanpa `.env.local`, frontend akan terhubung ke server produksi. Ulangi `npm run build` setiap kali kode frontend berubah.
+
+### 3. Build dan jalankan
 
 ```bash
 docker compose up --build
@@ -64,9 +81,7 @@ docker compose up --build
 | API         | http://localhost:5000 |
 | ML Service  | http://localhost:5001 (internal, tidak perlu diakses langsung) |
 
-Akun admin default:
-- Email: `admin@mangocek.com`
-- Password: `admin123`
+Masuk sebagai admin memakai email dan password dari `backend/.env`.
 
 ### Perintah berguna
 
